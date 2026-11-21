@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Plus, Trash2, UserPlus } from "lucide-react";
 import { Drawer } from "@erp/ui/drawer";
 import { MultiSelect } from "@erp/ui/multi-select";
 import { EntityCombobox, type ComboboxQuery } from "@erp/ui/entity-combobox";
@@ -27,6 +27,7 @@ import {
 } from "@erp/api";
 import { brlAmountInWords, formatCurrencyBRL, formatNumber } from "@erp/utils";
 import { TechnicalSignaturePreview } from "./document-handoff-inbox";
+import { CustomerFormDrawer } from "./customer-form-drawer";
 
 const STEPS = ["Origem", "Dados gerais", "Serviços", "Materiais", "Valores", "Condições", "Responsável técnico"];
 const DEFAULT_SERVICE_DISCOUNT_TEXT = "Desconto especial aplicado aos serviços";
@@ -69,6 +70,8 @@ export function BudgetWizardDrawer({
   const [technicalSignatureId, setTechnicalSignatureId] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Atalho para cadastrar o cliente sem sair do wizard (ex.: cliente novo atendido na hora).
+  const [creatingCustomer, setCreatingCustomer] = useState(false);
 
   // Cliente e equipamento vêm por busca no servidor: com mais de 100 registros
   // a página fixa deixava parte da base fora do wizard.
@@ -107,7 +110,7 @@ export function BudgetWizardDrawer({
     setServiceDiscountDescription(budget?.serviceDiscountDescription ?? DEFAULT_SERVICE_DISCOUNT_TEXT); setMaterialDiscountDescription(budget?.materialDiscountDescription ?? DEFAULT_MATERIAL_DISCOUNT_TEXT);
     setAmountInWords(budget?.amountInWords ?? ""); setAmountEdited(Boolean(budget?.amountInWords)); setValidityDays(String(budget?.validityDays ?? 30)); setPaymentMethods(budget?.paymentMethods ?? ["PIX"]);
     setCommercialNotes(budget?.commercialNotes ?? ""); setObservations(budget?.observations ?? ""); setTechnicalSignatureId(budget?.document?.technicalSignatureId ?? "");
-    setError(null);
+    setError(null); setCreatingCustomer(false);
   }, [budget, initialOperationId, open]);
 
   useEffect(() => {
@@ -201,13 +204,16 @@ export function BudgetWizardDrawer({
     }
   }
 
-  return <Drawer open={open} onClose={onClose} eyebrow="Orçamento" title={budget ? `Editar ORC-${String(budget.number).padStart(6, "0")}` : "Novo orçamento"} width="max-w-5xl" footer={<><button onClick={onClose} className={secondaryBtn}>Cancelar</button>{step > 0 && <button onClick={() => setStep((value) => value - 1)} disabled={saving} className={secondaryBtn}><ChevronLeft className="h-4 w-4" /> Voltar</button>}{step < STEPS.length - 1 ? <button onClick={() => setStep((value) => value + 1)} disabled={!canContinue()} className={primaryBtn}>Continuar <ChevronRight className="h-4 w-4" /></button> : <button onClick={submit} disabled={saving || !canContinue()} className={primaryBtn}>{saving ? "Salvando…" : budget ? "Salvar alterações" : "Salvar orçamento"}</button>}</>}>
+  function selectCustomer(id: string) { setCustomerId(id); setAddressId(""); setEquipmentIds([]); }
+
+  // Enquanto o cadastro de cliente está aberto, o Escape fecha só ele — não descarta o orçamento.
+  return <><Drawer open={open} onClose={creatingCustomer ? () => undefined : onClose} eyebrow="Orçamento" title={budget ? `Editar ORC-${String(budget.number).padStart(6, "0")}` : "Novo orçamento"} width="max-w-5xl" footer={<><button onClick={onClose} className={secondaryBtn}>Cancelar</button>{step > 0 && <button onClick={() => setStep((value) => value - 1)} disabled={saving} className={secondaryBtn}><ChevronLeft className="h-4 w-4" /> Voltar</button>}{step < STEPS.length - 1 ? <button onClick={() => setStep((value) => value + 1)} disabled={!canContinue()} className={primaryBtn}>Continuar <ChevronRight className="h-4 w-4" /></button> : <button onClick={submit} disabled={saving || !canContinue()} className={primaryBtn}>{saving ? "Salvando…" : budget ? "Salvar alterações" : "Salvar orçamento"}</button>}</>}>
     <div className="space-y-5">
       {error && <div className="rounded-[var(--radius-md)] border border-[var(--color-danger)]/30 bg-[var(--color-danger)]/10 px-3 py-2 text-sm text-[var(--color-danger)]">{error}</div>}
       <div className="flex gap-2 overflow-x-auto pb-1">{STEPS.map((label, index) => <span key={label} className={`whitespace-nowrap rounded-full border px-3 py-1.5 text-xs ${index === step ? "border-[var(--color-primary)] bg-[var(--color-primary)]/10 text-[var(--color-primary)]" : index < step ? "border-[var(--color-success)]/40 text-[var(--color-success)]" : "border-[var(--color-border)] text-[var(--color-muted-foreground)]"}`}>{index + 1}. {label}</span>)}</div>
 
       {step === 0 && <OriginStep origin={origin} setOrigin={setOrigin} operationId={operationId} setOperationId={setOperationId} operations={operations.data?.items ?? []} />}
-      {step === 1 && <div className="grid gap-3 sm:grid-cols-2"><EntityCombobox label="Cliente" value={customerId} onChange={(id) => { setCustomerId(id); setAddressId(""); setEquipmentIds([]); }} fetchOptions={searchCustomers} selectedOption={customer.data ? { value: customer.data.id, label: customer.data.tradeName || customer.data.name } : null} placeholder="Selecione" emptyMessage="Nenhum cliente encontrado." /><Field label="Endereço"><select value={addressId} onChange={(event) => setAddressId(event.target.value)} className={inputCls}><option value="">Selecione</option>{customer.data?.addresses?.map((address) => <option key={address.id} value={address.id}>{address.street}, {address.number} · {address.city}/{address.state}</option>)}</select></Field><div className="sm:col-span-2"><MultiSelect label="Equipamentos (opcional)" placeholder="Selecione um ou mais equipamentos" emptyMessage={customerId ? "Nenhum equipamento para este cliente." : "Selecione um cliente primeiro."} hint={equipmentOverflow > 0 ? `Mostrando ${equipments.data?.items.length} de ${equipments.data?.pagination?.total} equipamentos deste cliente.` : undefined} value={equipmentIds} onChange={setEquipmentIds} options={(equipments.data?.items ?? []).map((equipment: EquipmentSummary) => ({ value: equipment.id, label: equipment.name, description: equipment.tag ?? undefined }))} /></div><Field label="Data"><input type="date" value={issuedAt} onChange={(event) => setIssuedAt(event.target.value)} className={inputCls} /></Field><Field label="Título"><input value={title} onChange={(event) => setTitle(event.target.value)} className={inputCls} /></Field><Field label="Descrição"><textarea value={description} onChange={(event) => setDescription(event.target.value)} className={`${inputCls} min-h-20 py-2`} /></Field><div className="sm:col-span-2"><Field label="Texto introdutório"><textarea value={introduction} onChange={(event) => setIntroduction(event.target.value)} className={`${inputCls} min-h-24 py-2`} /></Field></div></div>}
+      {step === 1 && <div className="grid gap-3 sm:grid-cols-2"><div className="space-y-1.5"><EntityCombobox label="Cliente" value={customerId} onChange={selectCustomer} fetchOptions={searchCustomers} selectedOption={customer.data ? { value: customer.data.id, label: customer.data.tradeName || customer.data.name } : null} placeholder="Selecione" emptyMessage="Nenhum cliente encontrado." />{origin === "MANUAL" && <button type="button" onClick={() => setCreatingCustomer(true)} className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-primary)]"><UserPlus className="h-3.5 w-3.5" /> Cliente não está na lista? Cadastrar cliente</button>}</div><Field label="Endereço"><select value={addressId} onChange={(event) => setAddressId(event.target.value)} className={inputCls}><option value="">Selecione</option>{customer.data?.addresses?.map((address) => <option key={address.id} value={address.id}>{address.street}, {address.number} · {address.city}/{address.state}</option>)}</select></Field><div className="sm:col-span-2"><MultiSelect label="Equipamentos (opcional)" placeholder="Selecione um ou mais equipamentos" emptyMessage={customerId ? "Nenhum equipamento para este cliente." : "Selecione um cliente primeiro."} hint={equipmentOverflow > 0 ? `Mostrando ${equipments.data?.items.length} de ${equipments.data?.pagination?.total} equipamentos deste cliente.` : undefined} value={equipmentIds} onChange={setEquipmentIds} options={(equipments.data?.items ?? []).map((equipment: EquipmentSummary) => ({ value: equipment.id, label: equipment.name, description: equipment.tag ?? undefined }))} /></div><Field label="Data"><input type="date" value={issuedAt} onChange={(event) => setIssuedAt(event.target.value)} className={inputCls} /></Field><Field label="Título"><input value={title} onChange={(event) => setTitle(event.target.value)} className={inputCls} /></Field><Field label="Descrição"><textarea value={description} onChange={(event) => setDescription(event.target.value)} className={`${inputCls} min-h-20 py-2`} /></Field><div className="sm:col-span-2"><Field label="Texto introdutório"><textarea value={introduction} onChange={(event) => setIntroduction(event.target.value)} className={`${inputCls} min-h-24 py-2`} /></Field></div></div>}
       {step === 2 && <div className="space-y-4"><BudgetItemsEditor type="SERVICE" items={items} onChange={setItems} /><DiscountEditor scope="SERVICE" value={serviceDiscount} onValueChange={setServiceDiscount} description={serviceDiscountDescription} onDescriptionChange={setServiceDiscountDescription} subtotal={serviceSubtotal} /></div>}
       {step === 3 && (
         <div className="space-y-4"><BudgetItemsEditor
@@ -221,7 +227,9 @@ export function BudgetWizardDrawer({
       {step === 5 && <Conditions validityDays={validityDays} setValidityDays={setValidityDays} paymentMethods={paymentMethods} setPaymentMethods={setPaymentMethods} commercialNotes={commercialNotes} setCommercialNotes={setCommercialNotes} observations={observations} setObservations={setObservations} />}
       {step === 6 && <Signatures signatures={signatures.data?.items ?? []} selected={selectedSignature} technicalSignatureId={technicalSignatureId} setTechnicalSignatureId={setTechnicalSignatureId} />}
     </div>
-  </Drawer>;
+  </Drawer>
+  {open && <CustomerFormDrawer open={creatingCustomer} onClose={() => setCreatingCustomer(false)} onSaved={(created) => { if (created) selectCustomer(created.id); }} />}
+  </>;
 }
 
 function OriginStep({ origin, setOrigin, operationId, setOperationId, operations }: { origin: "MANUAL" | "WORK_ORDER"; setOrigin: (value: "MANUAL" | "WORK_ORDER") => void; operationId: string; setOperationId: (value: string) => void; operations: Array<{ id: string; number: number; customer: { name: string } | null }> }) {

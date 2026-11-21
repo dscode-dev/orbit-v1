@@ -80,6 +80,7 @@ import {
 import { DOCUMENT_KIND_LABEL } from '@erp/types';
 import { useAuth } from '@erp/ui/auth/auth-provider';
 import { PmocEquipmentExecutionWizard } from '@platform/components/pmoc-equipment-execution-wizard';
+import { CommercialDocumentActions } from '@operator/features/commercial/commercial-documents';
 import { EQUIPMENT_STATUS_LABEL, EQUIPMENT_STATUS_PILL } from '@platform/equipment-display';
 import { useDebounce } from '@erp/utils';
 import { SERVICE_TYPES, serviceTypeLabel, type ServiceTypeKey } from '../../lib/service-types';
@@ -925,6 +926,9 @@ function AttendanceTypeStep({ onSelect, onClose, canCreatePmoc = false, onCreate
             </button>
           )}
         </div>
+
+        {/* Recibo e Orçamento: o componente só aparece para owner/manager. */}
+        <CommercialDocumentActions layout="cards" />
       </div>
     </div>
   );

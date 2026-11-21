@@ -37,6 +37,7 @@ import {
   type DocumentConfiguration,
   type DocumentHandoff,
   type DocumentKind,
+  type DocumentRenderResult,
   type EquipmentSummary,
   type MaintenanceChecklistTemplate,
   type OperationDetail,
@@ -591,7 +592,8 @@ export function ReportWorkflowDrawer({
   initialOperationId?: string;
   initialSaleId?: string;
   onClose: () => void;
-  onRendered: () => void;
+  /** Recebe o documento oficial recém-gerado (útil para compartilhar/baixar em seguida). */
+  onRendered: (document: DocumentRenderResult) => void;
 }) {
   const { hasRole, session } = useAuth();
   const [step, setStep] = useState(0);
@@ -1705,11 +1707,11 @@ export function ReportWorkflowDrawer({
               }
               canRender={handoff?.editorialStatus === 'READY'}
               canDownload
-              onRendered={() => {
+              onRendered={(rendered) => {
                 setDraftMaterialized(true);
                 draft.clear();
                 setRecoveredAt(null);
-                onRendered();
+                onRendered(rendered);
               }}
             />
           </div>

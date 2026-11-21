@@ -5,6 +5,7 @@
  * PERSON shows CPF; COMPANY shows tradeName + CNPJ. Documents stay optional.
  * Em Empresa, o CNPJ completo consulta a Receita (BrasilAPI) e preenche os
  * campos ainda vazios — nunca sobrescreve o que o usuário já digitou.
+ * O CEP completo (8 dígitos) também é consultado automaticamente (ViaCEP).
  */
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, BadgeCheck, Building2, Loader2, MapPin, Plus, Search, User } from "lucide-react";
@@ -76,7 +77,8 @@ export function CustomerFormDrawer({
 }: {
   open: boolean;
   onClose: () => void;
-  onSaved: () => void;
+  /** Recebe o cliente salvo (útil para abrir/selecionar o cadastro recém-criado). */
+  onSaved: (customer?: Customer) => void;
   customer?: Customer | null;
 }) {
   const isEdit = Boolean(customer);
@@ -97,6 +99,10 @@ export function CustomerFormDrawer({
   }>({ loading: false });
   // Último CNPJ consultado: não repete a consulta para o mesmo número.
   const lastCnpjLookup = useRef<string | null>(null);
+  // Último CEP consultado automaticamente: evita repetir a mesma consulta.
+  const lastCepLookup = useRef<string | null>(null);
+  // Cliente já criado quando só o endereço falhou: o retry não recria o cadastro.
+  const createdCustomerRef = useRef<Customer | null>(null);
   // Valores mais recentes do formulário para quando a resposta do CNPJ chegar
   // (o usuário pode ter digitado algo enquanto a consulta rodava).
   const formRef = useRef(form);
@@ -122,6 +128,8 @@ export function CustomerFormDrawer({
       setCreatedCustomerId(null);
       setCepLoading(false);
       setCnpjLookup({ loading: false });
+      lastCepLookup.current = null;
+      createdCustomerRef.current = null;
       // Na edição, o CNPJ já salvo não dispara consulta ao abrir.
       lastCnpjLookup.current = customer?.cnpj ? cnpjDigits(customer.cnpj) : null;
       setAddrDrawer(null);
@@ -201,11 +209,15 @@ export function CustomerFormDrawer({
     else setCnpjLookup({ loading: false });
   }
 
-  async function lookupCep() {
+  async function lookupCep(zipCode = address.zipCode) {
+    const digits = zipCode.replace(/\D/g, "");
+    lastCepLookup.current = digits;
     setCepLoading(true);
     setError(null);
     try {
-      const result = await cepApi.lookupCep(address.zipCode);
+      const result = await cepApi.lookupCep(zipCode);
+      // O usuário mudou o CEP enquanto a consulta rodava: a resposta antiga é descartada.
+      if (addressRef.current.zipCode.replace(/\D/g, "") !== digits) return;
       setAddress((current) => ({
         ...current,
         enabled: true,
@@ -220,6 +232,14 @@ export function CustomerFormDrawer({
     } finally {
       setCepLoading(false);
     }
+  }
+
+  /** Aplica a máscara e consulta sozinho ao completar os 8 dígitos. */
+  function onZipCodeChange(value: string) {
+    const masked = maskCep(value);
+    setAddressField("zipCode", masked);
+    const digits = masked.replace(/\D/g, "");
+    if (digits.length === 8 && lastCepLookup.current !== digits) void lookupCep(masked);
   }
 
   async function handleSave() {
@@ -243,11 +263,14 @@ export function CustomerFormDrawer({
       notes: form.notes.trim() || null,
     };
 
+    let saved: Customer | undefined;
     try {
       if (isEdit && customer) {
-        await customersApi.updateCustomer(customer.id, payload);
+        saved = await customersApi.updateCustomer(customer.id, payload);
       } else {
         const savedCustomer = createdCustomerId ? null : await customersApi.createCustomer(payload);
+        if (savedCustomer) createdCustomerRef.current = savedCustomer;
+        saved = createdCustomerRef.current ?? undefined;
         const customerId = createdCustomerId ?? savedCustomer?.id;
         if (address.enabled && customerId) {
           const validation = validateAddress(address);
@@ -278,7 +301,7 @@ export function CustomerFormDrawer({
           }
         }
       }
-      onSaved();
+      onSaved(saved);
       onClose();
     } catch (err) {
       if (err instanceof ApiClientError && err.code === "CUSTOMER_CONFLICT") {
@@ -464,11 +487,11 @@ export function CustomerFormDrawer({
               <div className="space-y-3">
                 <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
                   <Field label="CEP">
-                    <input value={address.zipCode} onChange={(e) => setAddressField("zipCode", e.target.value)} className={inputCls} placeholder="00000-000" inputMode="numeric" />
+                    <input value={address.zipCode} onChange={(e) => onZipCodeChange(e.target.value)} className={inputCls} placeholder="00000-000" inputMode="numeric" />
                   </Field>
                   <button
                     type="button"
-                    onClick={lookupCep}
+                    onClick={() => void lookupCep()}
                     disabled={cepLoading || address.zipCode.replace(/\D/g, "").length !== 8}
                     className="mt-6 inline-flex h-9 items-center justify-center gap-2 rounded-[var(--radius-md)] border border-[var(--color-border)] px-3 text-sm hover:bg-[var(--color-muted)] disabled:opacity-50"
                   >

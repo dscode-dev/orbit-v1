@@ -22,6 +22,11 @@ import { formatDateTime } from "@erp/utils";
 import { useAuth } from "@erp/ui/auth/auth-provider";
 import { CustomerPicker } from "@operator/components/customer-picker";
 import { useSelectedCustomer } from "@operator/lib/selected-customer";
+import {
+  CommercialDocumentActions,
+  CustomerBudgetsSection,
+  useCanIssueCommercialDocuments,
+} from "@operator/features/commercial/commercial-documents";
 
 // Tipos que o operador em campo pode reemitir (OS, Visita Técnica e Recibo).
 const OPERATOR_REGEN_TYPES: DocumentKind[] = ["WORK_ORDER", "TECHNICAL_REPORT", "RECEIPT"];
@@ -74,6 +79,9 @@ function OperatorDocumentsInner() {
   // exclusiva do owner; o operador continua limitado a OS/RVT/Recibo.
   const regenTypes = session?.role === "OWNER" ? OWNER_REGEN_TYPES : OPERATOR_REGEN_TYPES;
   const canRegenerate = (type: DocumentKind) => regenTypes.includes(type);
+  // Recibo e Orçamento: criação/visualização exclusivas de owner/manager.
+  const canIssueCommercial = useCanIssueCommercialDocuments();
+  const [budgetsRefresh, setBudgetsRefresh] = useState(0);
   const [customer, setCustomer] = useSelectedCustomer();
   const [detail, setDetail] = useState<Row | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -205,6 +213,15 @@ function OperatorDocumentsInner() {
         <p className="text-caption">Emita, baixe ou compartilhe os documentos concluídos deste cliente.</p>
       </header>
 
+      <CommercialDocumentActions
+        layout="inline"
+        showDocumentsLink={false}
+        onChanged={() => {
+          void ops.refetch();
+          setBudgetsRefresh((value) => value + 1);
+        }}
+      />
+
       <div className="sticky top-12 z-10 -mx-4 px-4 py-2 bg-[var(--color-background)]/95 backdrop-blur">
         <CustomerPicker selected={customer} onSelect={setCustomer} />
       </div>
@@ -254,6 +271,8 @@ function OperatorDocumentsInner() {
           })}
         </ul>
       )}
+
+      {customer && canIssueCommercial && <CustomerBudgetsSection customerId={customer.id} refreshKey={budgetsRefresh} />}
 
       <Drawer open={detail !== null} onClose={() => setDetail(null)} eyebrow="Documento" title={detail?.number ?? ""} width="max-w-[1280px]">
         {detail && (() => {

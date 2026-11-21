@@ -10,6 +10,10 @@ import { useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
+// Drawers podem ser empilhados (ex.: cadastro de cliente dentro do wizard de
+// orçamento): a rolagem da página só é liberada quando o último deles fecha.
+let openDrawers = 0;
+
 export function Drawer({
   open,
   onClose,
@@ -43,10 +47,12 @@ export function Drawer({
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
+    openDrawers += 1;
     document.body.style.overflow = "hidden";
     return () => {
       window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = "";
+      openDrawers = Math.max(0, openDrawers - 1);
+      if (openDrawers === 0) document.body.style.overflow = "";
     };
   }, [open, onClose]);
 
@@ -77,7 +83,7 @@ export function Drawer({
         <div className={`min-h-0 flex-1 ${contentClassName}`}>{children}</div>
 
         {footer && (
-          <div className="border-t border-[var(--color-border)] p-4 flex items-center justify-end gap-2">{footer}</div>
+          <div className="border-t border-[var(--color-border)] p-4 flex flex-wrap items-center justify-end gap-2">{footer}</div>
         )}
       </aside>
     </div>,
