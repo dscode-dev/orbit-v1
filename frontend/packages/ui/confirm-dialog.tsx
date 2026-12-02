@@ -17,6 +17,7 @@ export function ConfirmDialog({
   confirmLabel = "Confirmar",
   cancelLabel = "Cancelar",
   danger = false,
+  confirmDisabled = false,
   onConfirm,
   onClose,
 }: {
@@ -26,6 +27,7 @@ export function ConfirmDialog({
   confirmLabel?: string;
   cancelLabel?: string;
   danger?: boolean;
+  confirmDisabled?: boolean;
   onConfirm: () => void | Promise<void>;
   onClose: () => void;
 }) {
@@ -59,7 +61,7 @@ export function ConfirmDialog({
   return createPortal(
     <div className="fixed inset-0 z-[60] grid place-items-center p-4">
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm animate-fade-in" onClick={() => !loading && onClose()} />
-      <div role="alertdialog" aria-modal="true" aria-label={title} className="relative w-full max-w-sm rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-card)] shadow-[var(--shadow-floating)] p-5 animate-slide-up">
+      <div role="alertdialog" aria-modal="true" aria-label={title} className="relative max-h-[calc(100dvh-2rem)] w-full max-w-sm overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-card)] shadow-[var(--shadow-floating)] p-5 animate-slide-up">
         <div className="flex items-start gap-3">
           {danger && (
             <span className="h-9 w-9 rounded-full bg-[var(--color-danger)]/10 grid place-items-center text-[var(--color-danger)] shrink-0">
@@ -78,7 +80,7 @@ export function ConfirmDialog({
           <button
             type="button"
             onClick={handleConfirm}
-            disabled={loading}
+            disabled={loading || confirmDisabled}
             className={`inline-flex items-center gap-2 rounded-[var(--radius-md)] px-3 h-9 text-sm font-medium text-white disabled:opacity-50 ${danger ? "bg-[var(--color-danger)]" : "bg-[var(--color-primary)]"}`}
           >
             {loading && <Loader2 className="h-4 w-4 animate-spin" />}

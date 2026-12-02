@@ -1,5 +1,7 @@
 "use client";
 
+import { OperationWhatsAppButton } from "@erp/ui/operations/operation-whatsapp-button";
+
 /**
  * Operações — domínio operacional central. Cada item é uma Operation (atendimento
  * em campo) que origina a Ordem de Serviço e os demais documentos. Substitui
@@ -122,6 +124,7 @@ function OperacoesInner() {
               ) : null
             ) : (
               <div className="flex items-center gap-1">
+                {operation.status !== 'CANCELED' && <OperationWhatsAppButton operationId={operation.id} className="inline-flex h-8 items-center gap-1 rounded-[var(--radius-md)] border border-[var(--color-border)] px-2 text-xs hover:bg-[var(--color-muted)]" />}
                 {operation.status === "COMPLETED" && operation.requestedDocumentType === "WORK_ORDER" && (
                   <button type="button" title="Gerar Recibo" aria-label={`Gerar Recibo da ${operationCode(operation.number)}`} onClick={(event) => { event.stopPropagation(); setReceiptOperationId(operation.id); }} className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-md)] border border-[var(--color-border)] px-2 text-xs font-medium text-[var(--color-primary)] transition hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)]/5">
                     <ReceiptText className="h-3.5 w-3.5" /> Recibo
@@ -155,7 +158,7 @@ function OperacoesInner() {
           } satisfies Column<OperationSummary>]
         : []),
     ],
-    [canManage, canDelete, list],
+    [canManage, canDelete, list, typeLabel],
   );
 
   return (

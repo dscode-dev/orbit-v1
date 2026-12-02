@@ -532,6 +532,7 @@ function ExecucaoSteps({
     if (directCompletion && completedDocument) {
       return (
         <OperatorDocumentSuccessView
+          operationId={operation.id}
           documentId={completedDocument.id}
           documentNumber={completedDocument.number}
           documentType={type}

@@ -7,6 +7,7 @@ import { MultiSelect } from "@erp/ui/multi-select";
 import { SkeletonList } from "@erp/ui/skeletons";
 import { EmptyState } from "@erp/ui/empty-state";
 import { StatusChip } from "@erp/ui/status-chip";
+import { OperationWhatsAppButton } from "@erp/ui/operations/operation-whatsapp-button";
 import { TechnicalCatalogSelector } from "@erp/ui/technical-catalog/technical-catalog-selector";
 import {
   ApiClientError,
@@ -538,6 +539,7 @@ export function OperationCreationDrawer({
           <div className="rounded-[var(--radius-lg)] border border-[var(--color-success)]/30 bg-[var(--color-success)]/10 p-5 text-[var(--color-success)]">
             <div className="flex items-center gap-2 font-semibold"><Check className="h-5 w-5" /> {copy.success}</div>
             <p className="mt-2 text-sm">Atendimento #{String(created.number).padStart(6, "0")}. A Ordem de Serviço fica disponível na área de documentos.</p>
+            <div className="mt-4 text-[var(--color-foreground)]"><OperationWhatsAppButton operationId={created.id} label="Avisar cliente pelo WhatsApp" /></div>
           </div>
         ) : source === "pmoc" && !pmocDraft ? (
           <PmocOperationSource

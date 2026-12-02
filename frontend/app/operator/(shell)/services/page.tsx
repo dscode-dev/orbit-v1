@@ -1,5 +1,7 @@
 "use client";
 
+import { OperationWhatsAppButton } from "@erp/ui/operations/operation-whatsapp-button";
+
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Briefcase, Filter, Plus } from "lucide-react";
@@ -105,7 +107,10 @@ function Group({ title, items }: { title: string; items: Assignment[] }) {
     <section className="space-y-2">
       <h2 className="text-caption uppercase tracking-wider">{title}</h2>
       <div className="space-y-3">
-        {items.map((assignment) => <AssignmentCard key={assignment.id} assignment={assignment} />)}
+        {items.map((assignment) => <div key={assignment.id} className="space-y-2">
+          <AssignmentCard assignment={assignment} />
+          {assignment.operation.status !== 'CANCELED' && <OperationWhatsAppButton operationId={assignment.operation.id} className="inline-flex h-9 items-center gap-2 rounded-[var(--radius-md)] border border-[var(--color-border)] px-3 text-xs font-medium" />}
+        </div>)}
       </div>
     </section>
   );

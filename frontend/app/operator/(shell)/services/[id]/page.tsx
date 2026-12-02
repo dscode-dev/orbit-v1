@@ -1,5 +1,7 @@
 "use client";
 
+import { OperationWhatsAppButton } from "@erp/ui/operations/operation-whatsapp-button";
+
 import { useCapturedPhotos } from "@erp/ui/use-captured-photos";
 import Link from "next/link";
 import Image from "next/image";
@@ -178,6 +180,7 @@ function AssignmentWorkflow({
           <p className="mt-1 text-xs text-[var(--color-muted-foreground)]">Criada em {assignmentTime(op.createdAt)}</p>
         </div>
       </header>
+      {!operation.data?.deletedAt && operation.data && operation.data.status !== 'CANCELED' && <OperationWhatsAppButton operationId={op.id} label={operation.data.status === 'COMPLETED' ? 'Avisar conclusão pelo WhatsApp' : 'Avisar cliente pelo WhatsApp'} className="inline-flex h-11 items-center justify-center gap-2 rounded-[var(--radius-md)] border border-[var(--color-border)] px-3 text-sm font-medium" />}
 
       {error && <div className="rounded-[var(--radius-md)] border border-[var(--color-danger)]/30 bg-[var(--color-danger)]/10 px-3 py-2 text-sm text-[var(--color-danger)]">{error}</div>}
 

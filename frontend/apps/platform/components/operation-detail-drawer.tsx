@@ -23,6 +23,7 @@ import { CustomerSignaturePreview } from "@erp/ui/documents/customer-signature-p
 import { PhotoInput, type CapturedPhoto } from "@erp/ui/photo-input";
 import { Gate } from "@erp/ui/auth/gate";
 import { ConfirmDialog } from "@erp/ui/confirm-dialog";
+import { OperationWhatsAppButton } from "@erp/ui/operations/operation-whatsapp-button";
 import { assignmentsApi, budgetsApi, documentsApi, inventoryApi, operationApi, signaturesApi, useQuery, type Assignment, type Budget, type CreateOperationPayload, type DocumentHandoff, type InventoryItem, type OperationDetail, type OperationDocument, type OperationPart, type Product } from "@erp/api";
 import type { DocumentConfiguration, SignatureMode } from "@erp/types";
 import { formatCurrencyBRL, formatDateTime, formatNumber } from "@erp/utils";
@@ -147,6 +148,7 @@ export function OperationDetailDrawer({
           </div>
 
           {actionError && <p className="rounded-[var(--radius-md)] border border-[var(--color-danger)]/30 bg-[var(--color-danger)]/10 px-3 py-2 text-sm text-[var(--color-danger)]">{actionError}</p>}
+          {!op.deletedAt && op.status !== 'CANCELED' && <OperationWhatsAppButton operationId={op.id} label={op.status === 'COMPLETED' ? 'Avisar conclusão pelo WhatsApp' : 'Avisar cliente pelo WhatsApp'} />}
 
           {activeCancellation ? (
             <CancellationReviewSection operation={op} photoSources={photoSources} onRefresh={() => { detail.refetch(); assignmentQuery.refetch(); }} onOpenDocument={setPreviewDoc} />

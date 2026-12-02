@@ -9,6 +9,7 @@
  * Operation → Assignment → Handoff flow through the official APIs.
  */
 import { useCapturedPhotos } from "@erp/ui/use-captured-photos";
+import { OperationWhatsAppButton } from "@erp/ui/operations/operation-whatsapp-button";
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -176,7 +177,7 @@ function AtendimentoForm({
   const isOwner = session?.role === 'OWNER';
   const [documentType, setDocumentType] = useState<DocumentKind | null>(null);
   const [rvtMode, setRvtMode] = useState<'standalone' | 'configured' | null>(null);
-  const [pmocDoc, setPmocDoc] = useState<{ documentId: string; documentNumber: string } | null>(null);
+  const [pmocDoc, setPmocDoc] = useState<{ documentId: string; documentNumber: string; operationId?: string } | null>(null);
   const [step, setStep] = useState(0);
 
   const [customer, setCustomer] = useState<Customer | null>(null);
@@ -587,6 +588,7 @@ function AtendimentoForm({
   if (result) {
     return (
       <OperatorDocumentSuccessView
+        operationId={result.operationId}
         documentId={result.documentId}
         documentNumber={result.documentNumber}
         documentType={result.documentType}
@@ -601,6 +603,7 @@ function AtendimentoForm({
   if (pmocDoc) {
     return (
       <OperatorDocumentSuccessView
+        operationId={pmocDoc.operationId}
         documentId={pmocDoc.documentId}
         documentNumber={pmocDoc.documentNumber}
         documentType="PMOC"
@@ -954,7 +957,7 @@ function PmocStartStep({
   onCompleted,
 }: {
   onBack: () => void;
-  onCompleted: (document: { documentId: string; documentNumber: string }) => void;
+  onCompleted: (document: { documentId: string; documentNumber: string; operationId?: string }) => void;
 }) {
   const [planId, setPlanId] = useState('');
   const [tick, setTick] = useState(0);
@@ -1041,6 +1044,7 @@ function PmocStartStep({
               return;
             }
             onCompleted({
+              operationId: request.operationId ?? request.generatedOperationId ?? undefined,
               documentId,
               documentNumber: documentNumber ?? `PMOC-${String(request.equipmentExecutionNumber).padStart(3, '0')}`,
             });
@@ -2170,6 +2174,7 @@ function triggerDownload(file: File) {
 }
 
 export function OperatorDocumentSuccessView({
+  operationId,
   documentId,
   documentNumber,
   documentType,
@@ -2177,6 +2182,7 @@ export function OperatorDocumentSuccessView({
   onDocuments,
   onNew,
 }: {
+  operationId?: string;
   documentId: string;
   documentNumber: string;
   documentType: DocumentKind;
@@ -2241,6 +2247,7 @@ export function OperatorDocumentSuccessView({
           <p className="mt-3 rounded-[var(--radius-md)] border border-[var(--color-warning)]/30 bg-[var(--color-warning)]/10 px-3 py-2 text-left text-xs text-[var(--color-warning)]">{error}</p>
         )}
         <div className="mt-6 space-y-2">
+          {operationId && <OperationWhatsAppButton operationId={operationId} label="Avisar cliente pelo WhatsApp" className="flex h-12 w-full items-center justify-center gap-2 rounded-[var(--radius-md)] border border-[var(--color-border)] text-sm font-semibold" />}
           <div className="flex gap-2">
             <button
               type="button"
