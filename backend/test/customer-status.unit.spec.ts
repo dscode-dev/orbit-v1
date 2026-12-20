@@ -40,6 +40,7 @@ describe('Customer status listing', () => {
       const result = await service.list(query, { ...actor, role });
       const where = {
         isActive: false,
+        NOT: { pendingReview: true, registrationInviteId: { not: null } },
         OR: expect.arrayContaining([
           { name: { contains: 'Recife', mode: 'insensitive' } },
           { cnpj: { contains: 'Recife' } },

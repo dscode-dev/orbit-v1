@@ -11,6 +11,7 @@ import type { Prisma } from '@prisma/client';
  */
 export const USER_HISTORY_RELATIONS = [
   'operations',
+  'customerRegistrationInvites',
   'assignmentsCreated',
   'assignmentsReceived',
   'assignmentEvents',

@@ -1,6 +1,6 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { CustomerType, EquipmentType, Prisma, Role, TechnicalCatalogType } from '@prisma/client';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
 import {
   STORAGE_PROVIDER_TOKEN,
@@ -27,6 +27,7 @@ import type {
   CustomerAddressDto,
   CustomerContactDto,
   ListCustomersQueryDto,
+  SubmitCustomerRegistrationDto,
   UpdateCustomerAddressDto,
   UpdateCustomerContactDto,
   UpdateCustomerDto,
@@ -45,6 +46,49 @@ const CUSTOMER_INCLUDE = {
   attachments: { orderBy: { createdAt: 'desc' as const } },
 } satisfies Prisma.CustomerInclude;
 
+const REGISTRATION_INVITE_TTL_MS = 24 * 60 * 60 * 1000;
+const UNAPPROVED_REGISTRATION = {
+  pendingReview: true,
+  registrationInviteId: { not: null },
+} satisfies Prisma.CustomerWhereInput;
+
+function hashRegistrationToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+function availableRegistrationInvite(token: string): Prisma.CustomerRegistrationInviteWhereUniqueInput {
+  return {
+    tokenHash: hashRegistrationToken(token),
+    expiresAt: { gt: new Date() },
+    usedAt: null,
+  };
+}
+
+function unavailableRegistrationInvite(): ApplicationException {
+  return new ApplicationException(
+    ERROR_CODES.CUSTOMER_REGISTRATION_LINK_UNAVAILABLE,
+    'Este link expirou, já foi utilizado ou é inválido. Solicite um novo link.',
+    HttpStatus.GONE,
+  );
+}
+
+function registrationDocumentConflict(): ApplicationException {
+  return new ApplicationException(
+    ERROR_CODES.CUSTOMER_CONFLICT,
+    'Não foi possível cadastrar com esse documento. Confira os dados ou fale com a empresa.',
+    HttpStatus.CONFLICT,
+  );
+}
+
+// Cobre os formatos com pontuação opcional aceitos no cadastro interno.
+function documentVariants(formatted: string): string[] {
+  const [first, ...parts] = formatted.split(/(?=[./-])/);
+  return parts.reduce(
+    (variants, part) => variants.flatMap((variant) => [variant + part, variant + part.slice(1)]),
+    [first],
+  );
+}
+
 /** Identificação mínima: o bastante para listar e escolher um cliente. */
 const CUSTOMER_LIST_BASE = {
   id: true,
@@ -52,6 +96,7 @@ const CUSTOMER_LIST_BASE = {
   tradeName: true,
   type: true,
   isActive: true,
+  pendingReview: true,
   createdAt: true,
   updatedAt: true,
   _count: { select: { addresses: true, contacts: true, attachments: true } },
@@ -68,9 +113,11 @@ const CUSTOMER_LIST_PRIVILEGED = {
 } satisfies Prisma.CustomerSelect;
 
 function customerListSelect(actor: AuthenticatedUser): Prisma.CustomerSelect {
-  return actor.role === Role.OWNER || actor.role === Role.MANAGER
-    ? CUSTOMER_LIST_PRIVILEGED
-    : CUSTOMER_LIST_BASE;
+  return canManageCustomers(actor) ? CUSTOMER_LIST_PRIVILEGED : CUSTOMER_LIST_BASE;
+}
+
+function canManageCustomers(actor: AuthenticatedUser): boolean {
+  return actor.role === Role.OWNER || actor.role === Role.MANAGER;
 }
 
 @Injectable()
@@ -104,13 +151,28 @@ export class CustomersService {
           ],
         }
       : {};
-    where.isActive = query.isActive ?? true;
+    if (query.pendingReview === true) {
+      if (!canManageCustomers(actor)) {
+        throw new ApplicationException(
+          ERROR_CODES.FORBIDDEN,
+          'Seu perfil não tem acesso aos cadastros em revisão.',
+          HttpStatus.FORBIDDEN,
+        );
+      }
+      where.pendingReview = true;
+    } else {
+      where.isActive = query.isActive ?? true;
+      if (where.isActive === false) where.NOT = UNAPPROVED_REGISTRATION;
+      if (query.pendingReview === false) where.pendingReview = false;
+    }
     const [items, total] = await this.prisma.$transaction([
       this.prisma.customer.findMany({
         where,
         skip: (query.page - 1) * query.limit,
         take: query.limit,
-        orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
+        orderBy: query.pendingReview
+          ? [{ createdAt: 'desc' }, { id: 'asc' }]
+          : [{ isActive: 'desc' }, { name: 'asc' }],
         select: customerListSelect(actor),
       }),
       this.prisma.customer.count({ where }),
@@ -118,19 +180,185 @@ export class CustomersService {
     return buildPaginatedResponse(items, total, query.page, query.limit);
   }
 
-  async get(id: string): Promise<unknown> {
-    return this.getCustomerOrThrow(id);
+  async get(id: string, actor: AuthenticatedUser): Promise<unknown> {
+    const { registrationInviteId, ...customer } = await this.getCustomerOrThrow(id);
+    if (registrationInviteId && customer.pendingReview && !canManageCustomers(actor)) {
+      throw new ApplicationException(
+        ERROR_CODES.CUSTOMER_NOT_FOUND,
+        'Cliente não encontrado',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    return customer;
   }
 
   async stats(): Promise<Record<string, number>> {
-    const [total, active, inactive, people, companies] = await this.prisma.$transaction([
-      this.prisma.customer.count(),
-      this.prisma.customer.count({ where: { isActive: true } }),
-      this.prisma.customer.count({ where: { isActive: false } }),
-      this.prisma.customer.count({ where: { type: CustomerType.PERSON } }),
-      this.prisma.customer.count({ where: { type: CustomerType.COMPANY } }),
-    ]);
-    return { total, active, inactive, people, companies };
+    const [total, active, inactive, people, companies, pendingReview] =
+      await this.prisma.$transaction([
+        this.prisma.customer.count(),
+        this.prisma.customer.count({ where: { isActive: true } }),
+        this.prisma.customer.count({ where: { isActive: false, NOT: UNAPPROVED_REGISTRATION } }),
+        this.prisma.customer.count({ where: { type: CustomerType.PERSON } }),
+        this.prisma.customer.count({ where: { type: CustomerType.COMPANY } }),
+        this.prisma.customer.count({ where: { pendingReview: true } }),
+      ]);
+    return { total, active, inactive, people, companies, pendingReview };
+  }
+
+  async createRegistrationInvite(
+    actor: AuthenticatedUser,
+    context: CustomerAuditContext,
+  ): Promise<{ token: string; expiresAt: Date }> {
+    const token = randomBytes(32).toString('base64url');
+    const expiresAt = new Date(Date.now() + REGISTRATION_INVITE_TTL_MS);
+    await this.prisma.$transaction(async (tx) => {
+      const invite = await tx.customerRegistrationInvite.create({
+        data: {
+          tokenHash: hashRegistrationToken(token),
+          createdById: actor.id,
+          expiresAt,
+        },
+        select: { id: true },
+      });
+      await tx.auditLog.create({
+        data: this.audit(
+          CUSTOMER_AUDIT_ACTIONS.CUSTOMER_REGISTRATION_INVITE_CREATED,
+          CUSTOMER_RESOURCE,
+          actor,
+          context,
+          { inviteId: invite.id, expiresAt: expiresAt.toISOString() },
+        ),
+      });
+    });
+    return { token, expiresAt };
+  }
+
+  async validateRegistrationInvite(token: string): Promise<{ valid: true }> {
+    const invite = await this.prisma.customerRegistrationInvite.findUnique({
+      where: availableRegistrationInvite(token),
+      select: { id: true },
+    });
+    if (!invite) throw unavailableRegistrationInvite();
+    return { valid: true };
+  }
+
+  async submitRegistration(
+    dto: SubmitCustomerRegistrationDto,
+    context: CustomerAuditContext,
+  ): Promise<{ submitted: true }> {
+    const { address, cpf, cnpj, tradeName, ...details } = dto.customer;
+    const isCompany = details.type === CustomerType.COMPANY;
+    if (!details.email && !details.phone) {
+      throw new ApplicationException(
+        ERROR_CODES.VALIDATION_ERROR,
+        'Informe um e-mail ou telefone para contato.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    if ((isCompany && cpf) || (!isCompany && (cnpj || tradeName))) {
+      throw new ApplicationException(
+        ERROR_CODES.VALIDATION_ERROR,
+        'Confira se o documento corresponde ao tipo de cadastro.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const formattedCpf = cpf
+      ?.replace(/\D/g, '')
+      .replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
+    const formattedCnpj = cnpj
+      ?.replace(/\D/g, '')
+      .replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        // A reserva do link é revertida se o cliente ou a auditoria não forem salvos.
+        const [invite] = await tx.customerRegistrationInvite.updateManyAndReturn({
+          where: availableRegistrationInvite(dto.token),
+          data: { usedAt: new Date() },
+          select: { id: true },
+        });
+        if (!invite) throw unavailableRegistrationInvite();
+
+        const documentFilter = formattedCpf
+          ? { cpf: { in: documentVariants(formattedCpf) } }
+          : formattedCnpj
+            ? { cnpj: { in: documentVariants(formattedCnpj) } }
+            : null;
+        if (
+          documentFilter &&
+          (await tx.customer.findFirst({ where: documentFilter, select: { id: true } }))
+        ) {
+          throw registrationDocumentConflict();
+        }
+
+        const customer = await tx.customer.create({
+          data: {
+            ...details,
+            tradeName,
+            cpf: formattedCpf,
+            cnpj: formattedCnpj,
+            isActive: false,
+            pendingReview: true,
+            registrationInviteId: invite.id,
+            ...(address && {
+              addresses: {
+                create: {
+                  ...address,
+                  name: 'Principal',
+                  zipCode: address.zipCode ?? '',
+                  isPrimary: true,
+                },
+              },
+            }),
+          },
+          select: { id: true, type: true },
+        });
+        await tx.auditLog.create({
+          data: this.audit(CUSTOMER_AUDIT_ACTIONS.CUSTOMER_CREATED, CUSTOMER_RESOURCE, null, context, {
+            customerId: customer.id,
+            type: customer.type,
+            pendingReview: true,
+            origin: 'REGISTRATION_LINK',
+            inviteId: invite.id,
+          }),
+        });
+        return { submitted: true };
+      });
+    } catch (error: unknown) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw registrationDocumentConflict();
+      }
+      throw error;
+    }
+  }
+
+  async approveRegistration(
+    id: string,
+    actor: AuthenticatedUser,
+    context: CustomerAuditContext,
+  ): Promise<{ approved: true }> {
+    const customer = await this.getCustomerOrThrow(id);
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.customer.updateMany({
+        where: { id, pendingReview: true },
+        data: {
+          pendingReview: false,
+          ...(customer.registrationInviteId && { isActive: true, disabledAt: null }),
+        },
+      });
+      if (count) {
+        await tx.auditLog.create({
+          data: this.audit(
+            CUSTOMER_AUDIT_ACTIONS.CUSTOMER_REGISTRATION_APPROVED,
+            CUSTOMER_RESOURCE,
+            actor,
+            context,
+            { customerId: id },
+          ),
+        });
+      }
+      return { approved: true };
+    });
   }
 
   async create(
@@ -346,13 +574,13 @@ export class CustomersService {
     actor: AuthenticatedUser,
     context: CustomerAuditContext,
   ): Promise<unknown> {
-    await this.getCustomerOrThrow(id);
+    const current = await this.getCustomerOrThrow(id);
     try {
       return await this.prisma.$transaction(async (tx) => {
         const customer = await tx.customer.update({
           where: { id },
-          // Editar o cliente conclui a revisão do cadastro criado em campo.
-          data: { ...dto, pendingReview: false },
+          // Cadastros feitos em campo continuam com revisão concluída ao editar.
+          data: { ...dto, ...(!current.registrationInviteId && { pendingReview: false }) },
           include: CUSTOMER_INCLUDE,
         });
         await tx.auditLog.create({
@@ -628,7 +856,14 @@ export class CustomersService {
     context: CustomerAuditContext,
     softDelete = false,
   ): Promise<unknown> {
-    await this.getCustomerOrThrow(id);
+    const current = await this.getCustomerOrThrow(id);
+    if (active && current.pendingReview && current.registrationInviteId) {
+      throw new ApplicationException(
+        ERROR_CODES.CUSTOMER_APPROVAL_REQUIRED,
+        'Aprove o cadastro antes de reativar o cliente.',
+        HttpStatus.CONFLICT,
+      );
+    }
     return this.prisma.$transaction(async (tx) => {
       const customer = await tx.customer.update({
         where: { id },
@@ -772,14 +1007,14 @@ export class CustomersService {
   private audit(
     action: string,
     resource: string,
-    actor: AuthenticatedUser,
+    actor: AuthenticatedUser | null,
     context: CustomerAuditContext,
     metadata: Record<string, unknown>,
   ): Prisma.AuditLogUncheckedCreateInput {
     return {
       action,
       resource,
-      actor: actor.id,
+      actor: actor?.id ?? null,
       metadata: {
         requestId: context.requestId,
         ip: context.ip,

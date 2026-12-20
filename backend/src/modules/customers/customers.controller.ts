@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -15,10 +16,12 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { Throttle } from '@nestjs/throttler';
 import { Role } from '@prisma/client';
 import { memoryStorage } from 'multer';
 import { MAX_CUSTOMER_ATTACHMENT_SIZE_BYTES } from '../../shared/constants/customers.constants';
 import { CurrentUser } from '../../shared/decorators/current-user.decorator';
+import { Public } from '../../shared/decorators/public.decorator';
 import { Roles } from '../../shared/decorators/roles.decorator';
 import { RequirePermission } from '../../shared/decorators/require-permission.decorator';
 import type { AuthenticatedUser } from '../../shared/types/authenticated-user.type';
@@ -28,7 +31,9 @@ import {
   CreateWalkInCustomerDto,
   CustomerAddressDto,
   CustomerContactDto,
+  CustomerRegistrationTokenDto,
   ListCustomersQueryDto,
+  SubmitCustomerRegistrationDto,
   UpdateCustomerAddressDto,
   UpdateCustomerContactDto,
   UpdateCustomerDto,
@@ -64,6 +69,46 @@ export class CustomersController {
     @Req() request: RequestWithId,
   ): Promise<unknown> {
     return this.customers.create(body, actor, this.context(request));
+  }
+
+  @Roles(Role.OWNER, Role.MANAGER)
+  @Post('registration-invites')
+  @Header('Cache-Control', 'no-store')
+  createRegistrationInvite(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() request: RequestWithId,
+  ): Promise<{ token: string; expiresAt: Date }> {
+    return this.customers.createRegistrationInvite(actor, this.context(request));
+  }
+
+  @Public()
+  @Post('registration-invites/validate')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  validateRegistrationInvite(@Body() body: CustomerRegistrationTokenDto): Promise<{ valid: true }> {
+    return this.customers.validateRegistrationInvite(body.token);
+  }
+
+  @Public()
+  @Post('registration-invites/submit')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Header('Cache-Control', 'no-store')
+  submitRegistration(
+    @Body() body: SubmitCustomerRegistrationDto,
+    @Req() request: RequestWithId,
+  ): Promise<{ submitted: true }> {
+    return this.customers.submitRegistration(body, this.context(request));
+  }
+
+  @Roles(Role.OWNER, Role.MANAGER)
+  @Patch(':id/approve-registration')
+  approveRegistration(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() request: RequestWithId,
+  ): Promise<{ approved: true }> {
+    return this.customers.approveRegistration(id, actor, this.context(request));
   }
 
   // OS avulso: operador registra um cliente novo em campo (fica em Revisão).
@@ -207,8 +252,11 @@ export class CustomersController {
 
   @Roles(Role.OWNER, Role.MANAGER, Role.OPERATOR, Role.VIEWER)
   @Get(':id')
-  get(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string): Promise<unknown> {
-    return this.customers.get(id);
+  get(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+  ): Promise<unknown> {
+    return this.customers.get(id, actor);
   }
 
   @Roles(Role.OWNER, Role.MANAGER)

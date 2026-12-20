@@ -5,9 +5,11 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsDefined,
   IsEmail,
   IsEnum,
   IsInt,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -36,9 +38,15 @@ export class ListCustomersQueryDto {
   )
   @IsBoolean()
   isActive = true;
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsBoolean()
+  pendingReview?: boolean;
 }
 
-export class CreateCustomerDto {
+class CustomerIdentityDto {
   @IsEnum(CustomerType) type!: CustomerType;
   @Transform(({ value }) => trim(value)) @IsString() @MinLength(2) @MaxLength(180) name!: string;
   @IsOptional()
@@ -63,6 +71,9 @@ export class CreateCustomerDto {
   @Transform(({ value }) => trim(value))
   @Matches(/^\+?[0-9 ()-]{8,30}$/)
   secondaryPhone?: string;
+}
+
+export class CreateCustomerDto extends CustomerIdentityDto {
   @IsOptional() @Transform(({ value }) => trim(value)) @IsString() @MaxLength(5000) notes?: string;
 }
 
@@ -99,8 +110,7 @@ export class UpdateCustomerDto {
   @IsOptional() @Transform(({ value }) => trim(value)) @IsString() @MaxLength(5000) notes?: string;
 }
 
-export class CustomerAddressDto {
-  @Transform(({ value }) => trim(value)) @IsString() @MinLength(2) @MaxLength(100) name!: string;
+class CustomerAddressFieldsDto {
   // CEP é opcional; quando informado, deve ter o formato brasileiro.
   @IsOptional() @Transform(({ value }) => trim(value) || undefined) @Matches(/^\d{5}-?\d{3}$/) zipCode?: string;
   @Transform(({ value }) => trim(value)) @IsString() @MinLength(2) @MaxLength(180) street!: string;
@@ -122,7 +132,32 @@ export class CustomerAddressDto {
   district!: string;
   @Transform(({ value }) => trim(value)) @IsString() @MinLength(2) @MaxLength(100) city!: string;
   @Transform(({ value }) => upper(value)) @IsString() @Length(2, 2) state!: string;
+}
+
+export class CustomerAddressDto extends CustomerAddressFieldsDto {
+  @Transform(({ value }) => trim(value)) @IsString() @MinLength(2) @MaxLength(100) name!: string;
   @IsOptional() @IsBoolean() isPrimary?: boolean;
+}
+
+export class CustomerRegistrationTokenDto {
+  @Matches(/^[A-Za-z0-9_-]{43}$/)
+  token!: string;
+}
+
+class CustomerRegistrationDetailsDto extends CustomerIdentityDto {
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => CustomerAddressFieldsDto)
+  address?: CustomerAddressFieldsDto;
+}
+
+export class SubmitCustomerRegistrationDto extends CustomerRegistrationTokenDto {
+  @IsDefined()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => CustomerRegistrationDetailsDto)
+  customer!: CustomerRegistrationDetailsDto;
 }
 
 export class UpdateCustomerAddressDto {

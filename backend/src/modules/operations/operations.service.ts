@@ -2004,7 +2004,7 @@ export class OperationsService {
   ): Promise<void> {
     const customer = await this.prisma.customer.findUnique({
       where: { id: customerId },
-      select: { id: true },
+      select: { id: true, pendingReview: true, registrationInviteId: true },
     });
     if (!customer)
       throw new ApplicationException(
@@ -2012,6 +2012,13 @@ export class OperationsService {
         'Cliente não encontrado',
         HttpStatus.NOT_FOUND,
       );
+    if (customer.pendingReview && customer.registrationInviteId) {
+      throw new ApplicationException(
+        ERROR_CODES.CUSTOMER_APPROVAL_REQUIRED,
+        'Aprove o cadastro do cliente antes de iniciar o atendimento.',
+        HttpStatus.CONFLICT,
+      );
+    }
     if (addressId) {
       const address = await this.prisma.customerAddress.findFirst({
         where: { id: addressId, customerId },

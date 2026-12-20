@@ -14,6 +14,7 @@ import { ErrorState } from '@erp/ui/states';
 import { Gate } from '@erp/ui/auth/gate';
 import { ConfirmDialog } from '@erp/ui/confirm-dialog';
 import { CustomerFormDrawer } from '@platform/components/customer-form-drawer';
+import { CustomerRegistrationLink } from '@platform/components/customer-registration-link';
 import { customersApi, errorMessage, useQuery, type Customer } from '@erp/api';
 import { useDebounce } from '@erp/utils';
 
@@ -37,12 +38,14 @@ export default function ClientesPage() {
         page,
         limit,
         search: debounced || undefined,
-        isActive: status === 'active',
+        isActive: status === 'inactive' ? false : undefined,
+        pendingReview: status === 'review' ? true : undefined,
         signal,
       }),
     [page, limit, debounced, status],
+    { refetchOnFocus: true },
   );
-  const stats = useQuery((signal) => customersApi.getCustomerStats({ signal }), []);
+  const stats = useQuery((signal) => customersApi.getCustomerStats({ signal }), [], { refetchOnFocus: true });
 
   const columns = useMemo<Column<Customer>[]>(
     () => [
@@ -51,10 +54,7 @@ export default function ClientesPage() {
         header: 'Cliente',
         cell: (c) => (
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="font-medium truncate">{c.name}</span>
-              {c.pendingReview && <StatusChip tone="warning">Revisão</StatusChip>}
-            </div>
+            <div className="font-medium truncate">{c.name}</div>
             <div className="text-caption truncate">{c.tradeName ?? c.email ?? c.phone ?? '—'}</div>
           </div>
         ),
@@ -95,12 +95,15 @@ export default function ClientesPage() {
         key: 'status',
         header: 'Status',
         className: 'w-[120px]',
-        cell: (c) => (
-          <StatusPill
-            status={c.isActive ? 'success' : 'offline'}
-            label={c.isActive ? 'Ativo' : 'Desativado'}
-          />
-        ),
+        cell: (c) =>
+          c.pendingReview ? (
+            <StatusChip tone="warning">Em revisão</StatusChip>
+          ) : (
+            <StatusPill
+              status={c.isActive ? 'success' : 'offline'}
+              label={c.isActive ? 'Ativo' : 'Desativado'}
+            />
+          ),
       },
       {
         key: 'actions',
@@ -122,30 +125,32 @@ export default function ClientesPage() {
               >
                 <Pencil className="h-4 w-4" />
               </button>
-              <button
-                type="button"
-                aria-label={`${c.isActive ? 'Desativar' : 'Reativar'} ${c.name}`}
-                title={c.isActive ? 'Desativar cliente' : 'Reativar cliente'}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setStatusError(null);
-                  setNotice(null);
-                  setStatusTarget(c);
-                }}
-                className={`rounded-md border border-[var(--color-border)] p-2 hover:bg-[var(--color-muted)] ${c.isActive ? 'text-[var(--color-danger)]' : 'text-[var(--color-primary)]'}`}
-              >
-                {c.isActive ? (
-                  <UserRoundX className="h-4 w-4" />
-                ) : (
-                  <UserRoundCheck className="h-4 w-4" />
-                )}
-              </button>
+              {(status !== 'review' || c.isActive) && (
+                <button
+                  type="button"
+                  aria-label={`${c.isActive ? 'Desativar' : 'Reativar'} ${c.name}`}
+                  title={c.isActive ? 'Desativar cliente' : 'Reativar cliente'}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setStatusError(null);
+                    setNotice(null);
+                    setStatusTarget(c);
+                  }}
+                  className={`rounded-md border border-[var(--color-border)] p-2 hover:bg-[var(--color-muted)] ${c.isActive ? 'text-[var(--color-danger)]' : 'text-[var(--color-primary)]'}`}
+                >
+                  {c.isActive ? (
+                    <UserRoundX className="h-4 w-4" />
+                  ) : (
+                    <UserRoundCheck className="h-4 w-4" />
+                  )}
+                </button>
+              )}
             </div>
           </Gate>
         ),
       },
     ],
-    [],
+    [status],
   );
 
   function reload() {
@@ -184,9 +189,10 @@ export default function ClientesPage() {
       <PageHeader
         eyebrow="Cadastros"
         title="Clientes"
-        description="Gerencie sua carteira de clientes ativos e desativados."
+        description="Gerencie sua carteira de clientes e revise novos cadastros."
         actions={
           <Gate roles={['OWNER', 'MANAGER']}>
+            <CustomerRegistrationLink />
             <button
               onClick={() => {
                 setEditing(null);
@@ -215,6 +221,22 @@ export default function ClientesPage() {
           <Chip label="Total" value={s.total} />
           <Chip label="Ativos" value={s.active} />
           <Chip label="Desativados" value={s.inactive} />
+          <Gate roles={['OWNER', 'MANAGER']}>
+            <button
+              type="button"
+              onClick={() => {
+                if (status === 'review') reload();
+                else {
+                  setStatus('review');
+                  setPage(1);
+                  setNotice(null);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-[var(--color-card)] px-2.5 py-1 hover:bg-[var(--color-muted)]"
+            >
+              Em revisão <span className="font-semibold text-[var(--color-foreground)] tabular-nums">{s.pendingReview}</span>
+            </button>
+          </Gate>
           <Chip label="Empresas" value={s.companies} />
           <Chip label="Pessoas" value={s.people} />
         </div>
@@ -248,6 +270,7 @@ export default function ClientesPage() {
               className="h-9 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-card)] px-3 text-sm outline-none focus:border-[var(--color-primary)]"
             >
               <option value="active">Ativos</option>
+              <option value="review">Em revisão</option>
               <option value="inactive">Desativados</option>
             </select>
           </label>
@@ -265,16 +288,20 @@ export default function ClientesPage() {
           title={
             debounced
               ? 'Nenhum cliente encontrado'
-              : status === 'inactive'
-                ? 'Nenhum cliente desativado'
-                : 'Nenhum cliente ativo'
+              : status === 'review'
+                ? 'Nenhum cadastro em revisão'
+                : status === 'inactive'
+                  ? 'Nenhum cliente desativado'
+                  : 'Nenhum cliente ativo'
           }
           description={
             debounced
               ? 'Ajuste a busca e tente novamente.'
-              : status === 'inactive'
-                ? 'Os clientes desativados aparecerão aqui.'
-                : 'Cadastre um cliente ou consulte o filtro de desativados.'
+              : status === 'review'
+                ? 'Os cadastros enviados pelo link aparecerão aqui.'
+                : status === 'inactive'
+                  ? 'Os clientes desativados aparecerão aqui.'
+                  : 'Cadastre um cliente ou consulte o filtro de desativados.'
           }
         />
       ) : list.data ? (

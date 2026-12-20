@@ -753,6 +753,7 @@ export type CustomerStats = {
   inactive: number;
   people: number;
   companies: number;
+  pendingReview: number;
 };
 
 export type CreateCustomerPayload = {
@@ -765,6 +766,19 @@ export type CreateCustomerPayload = {
   phone?: string | null;
   secondaryPhone?: string | null;
   notes?: string | null;
+};
+
+export type CustomerRegistrationPayload = Omit<CreateCustomerPayload, 'notes'> & {
+  address?: {
+    zipCode?: string;
+    street: string;
+    number: string;
+    complement?: string;
+    referencePoint?: string;
+    district: string;
+    city: string;
+    state: string;
+  };
 };
 
 /* ============ Equipments ============ */

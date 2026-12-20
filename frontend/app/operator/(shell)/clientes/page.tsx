@@ -5,11 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Building2, ChevronRight, UserPlus } from "lucide-react";
 import { CustomerFormDrawer } from "@platform/components/customer-form-drawer";
+import { CustomerRegistrationLink } from "@platform/components/customer-registration-link";
+import { Pagination } from "@platform/components/pagination";
 import { useAuth } from "@erp/ui/auth/auth-provider";
 import { SearchInput } from "@erp/ui/search-input";
 import { SkeletonList } from "@erp/ui/skeletons";
 import { EmptyState } from "@erp/ui/empty-state";
 import { ErrorState } from "@erp/ui/states";
+import { StatusChip } from "@erp/ui/status-chip";
 import { customersApi, useQuery } from "@erp/api";
 import { useDebounce } from "@erp/utils";
 
@@ -21,40 +24,76 @@ export default function OperatorClientesPage() {
   const canCreate = hasRole("OWNER", "MANAGER");
   const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState("");
+  const [review, setReview] = useState(false);
+  const [page, setPage] = useState(1);
   const debounced = useDebounce(search, 300);
   const list = useQuery(
-    (signal) => customersApi.listCustomers({ limit: 30, search: debounced || undefined, signal }),
-    [debounced],
+    (signal) => customersApi.listCustomers({
+      page,
+      limit: 30,
+      search: debounced || undefined,
+      pendingReview: canCreate && review ? true : undefined,
+      signal,
+    }),
+    [debounced, canCreate, review, page],
+    { refetchOnFocus: true },
   );
 
   return (
     <div className="px-4 pt-4 pb-24 space-y-4">
-      <header className="flex items-start justify-between gap-3">
+      <header className="space-y-3">
         <div className="min-w-0">
           <h1 className="text-[22px] font-semibold tracking-tight">Clientes</h1>
           <p className="text-caption">Consulta rápida em campo.</p>
         </div>
         {canCreate && (
-          <button
-            type="button"
-            onClick={() => setCreating(true)}
-            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[var(--radius-md)] bg-[var(--color-primary)] px-3 text-sm font-semibold text-[var(--color-primary-foreground)] active:scale-[0.98]"
-          >
-            <UserPlus className="h-4 w-4" /> Novo cliente
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <CustomerRegistrationLink />
+            <button type="button" onClick={() => setCreating(true)} className="btn-primary">
+              <UserPlus className="h-4 w-4" /> Novo cliente
+            </button>
+          </div>
         )}
       </header>
 
       <div className="sticky top-12 z-10 -mx-4 px-4 py-2 bg-[var(--color-background)]/95 backdrop-blur">
-        <SearchInput value={search} onChange={setSearch} placeholder="Nome, telefone ou CNPJ…" className="w-full" />
+        <div className="flex flex-wrap items-center gap-2">
+          <SearchInput
+            value={search}
+            onChange={(value) => {
+              setSearch(value);
+              setPage(1);
+            }}
+            placeholder="Nome, telefone ou CNPJ…"
+            className="min-w-0 flex-1 [&_input]:min-w-0"
+          />
+          {canCreate && (
+            <select
+              aria-label="Status dos clientes"
+              value={review ? "review" : "active"}
+              onChange={(event) => {
+                setReview(event.target.value === "review");
+                setPage(1);
+              }}
+              className="h-10 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-card)] px-2 text-sm"
+            >
+              <option value="active">Ativos</option>
+              <option value="review">Em revisão</option>
+            </select>
+          )}
+        </div>
       </div>
 
-      {list.loading && !list.data ? (
+      {list.loading ? (
         <SkeletonList rows={6} />
-      ) : list.error && !list.data ? (
+      ) : list.error ? (
         <ErrorState error={list.error} onRetry={list.refetch} />
       ) : (list.data?.items.length ?? 0) === 0 ? (
-        <EmptyState icon={Building2} title="Nenhum cliente" description={debounced ? "Ajuste a busca." : "Sem clientes."} />
+        <EmptyState
+          icon={Building2}
+          title={review ? "Nenhum cadastro em revisão" : "Nenhum cliente"}
+          description={debounced ? "Ajuste a busca." : undefined}
+        />
       ) : (
         <ul className="space-y-2">
           {(list.data?.items ?? []).map((c) => (
@@ -64,12 +103,16 @@ export default function OperatorClientesPage() {
                 <span className="min-w-0 flex-1">
                   <span className="block font-medium truncate">{c.name}</span>
                   <span className="block text-caption truncate">{c.cnpj ?? c.cpf ?? c.phone ?? c.email ?? "—"}</span>
+                  {c.pendingReview && <StatusChip tone="warning">Em revisão</StatusChip>}
                 </span>
                 <ChevronRight className="h-5 w-5 text-[var(--color-muted-foreground)]" />
               </Link>
             </li>
           ))}
         </ul>
+      )}
+      {!list.loading && !list.error && list.data && list.data.pagination.totalPages > 1 && (
+        <Pagination pagination={list.data.pagination} onPageChange={setPage} />
       )}
 
       {canCreate && (

@@ -1,8 +1,8 @@
 "use client";
 
-import { use } from "react";
+import { use, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, MapPin, Phone, Mail, Wrench, Plus } from "lucide-react";
+import { ArrowLeft, MapPin, Phone, Mail, Wrench, Plus, Pencil } from "lucide-react";
 import { SkeletonCard } from "@erp/ui/skeletons";
 import { AsyncBoundary } from "@erp/ui/states";
 import { EmptyState } from "@erp/ui/empty-state";
@@ -11,11 +11,15 @@ import { customersApi, equipmentsApi, useQuery, type CustomerDetail } from "@erp
 import { useAuth } from "@erp/ui/auth/auth-provider";
 import { maskCep } from "@erp/utils";
 import { EQUIPMENT_STATUS_LABEL, EQUIPMENT_STATUS_PILL } from "@platform/equipment-display";
+import { CustomerFormDrawer } from "@platform/components/customer-form-drawer";
+import { CustomerRegistrationReview } from "@platform/components/customer-registration-review";
 
 export default function OperatorClienteConsult({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const { role, can } = useAuth();
+  const { role, can, hasRole } = useAuth();
   const canStart = role !== "OPERATOR" || can("canReports");
+  const canManage = hasRole("OWNER", "MANAGER");
+  const [editing, setEditing] = useState(false);
   const detail = useQuery<CustomerDetail>((signal) => customersApi.getCustomer(id, { signal }), [id]);
   const equipments = useQuery((signal) => equipmentsApi.listEquipments({ customerId: id, limit: 20, signal }), [id]);
 
@@ -28,12 +32,25 @@ export default function OperatorClienteConsult({ params }: { params: Promise<{ i
       <AsyncBoundary loading={detail.loading} error={detail.error} data={detail.data} onRetry={detail.refetch} skeleton={<SkeletonCard />}>
         {(c) => (
           <>
-            <header>
-              <h1 className="text-section-title leading-tight">{c.name}</h1>
-              <p className="text-caption">{c.cnpj ?? c.cpf ?? "—"}</p>
+            <header className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h1 className="text-section-title leading-tight">{c.name}</h1>
+                {c.tradeName && <p className="text-caption">{c.tradeName}</p>}
+                <p className="text-caption">{c.cnpj ?? c.cpf ?? "—"}</p>
+              </div>
+              {canManage && c.pendingReview && (
+                <button type="button" className="btn-secondary" onClick={() => setEditing(true)}>
+                  <Pencil className="h-4 w-4" aria-hidden="true" /> Editar cadastro
+                </button>
+              )}
             </header>
 
-            {canStart && (
+            <CustomerRegistrationReview customer={c} onApproved={detail.refetch} />
+            {canManage && editing && (
+              <CustomerFormDrawer open onClose={() => setEditing(false)} onSaved={detail.refetch} customer={c} />
+            )}
+
+            {canStart && c.isActive && (
               <Link href={`/operator/atendimento?customerId=${c.id}`} className="flex items-center justify-center gap-2 rounded-[var(--radius-md)] bg-[var(--color-primary)] text-white h-12 text-sm font-semibold active:scale-[0.99]">
                 <Plus className="h-4 w-4" /> Iniciar atendimento
               </Link>
@@ -51,7 +68,11 @@ export default function OperatorClienteConsult({ params }: { params: Promise<{ i
                   {c.addresses.map((a) => (
                     <li key={a.id} className="flex items-start gap-2 text-sm">
                       <MapPin className="h-4 w-4 mt-0.5 text-[var(--color-muted-foreground)] shrink-0" />
-                      <span>{[a.street, a.number, a.district, a.city].filter(Boolean).join(", ")}{a.zipCode ? ` · ${maskCep(a.zipCode)}` : ""}</span>
+                      <div>
+                        <p>{[a.street, a.number, a.district, [a.city, a.state].filter(Boolean).join(" / ")].filter(Boolean).join(", ")}{a.zipCode ? ` · ${maskCep(a.zipCode)}` : ""}</p>
+                        {a.complement && <p className="text-caption">{a.complement}</p>}
+                        {a.referencePoint && <p className="text-caption">{a.referencePoint}</p>}
+                      </div>
                     </li>
                   ))}
                 </ul>

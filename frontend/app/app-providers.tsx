@@ -18,6 +18,9 @@ import { CustomerAuthProvider } from "@erp/ui/auth/customer-auth-provider";
 
 export function AppProviders({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  if (pathname === "/cadastro-cliente" || pathname === "/cadastro-cliente/") {
+    return children;
+  }
   // Match the Operator route segment, not Platform routes that merely share
   // the prefix (for example `/operator-executions`).
   const isOperator = pathname === "/operator" || pathname?.startsWith("/operator/") === true;

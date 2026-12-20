@@ -7,6 +7,7 @@ import type {
   CustomerAddress,
   CustomerContact,
   CustomerDetail,
+  CustomerRegistrationPayload,
   CustomerStats,
   Paginated,
 } from "@erp/types";
@@ -16,6 +17,7 @@ export function listCustomers(params?: {
   limit?: number;
   search?: string;
   isActive?: boolean;
+  pendingReview?: boolean;
   signal?: AbortSignal;
 }): Promise<Paginated<Customer>> {
   const { signal, ...query } = params ?? {};
@@ -32,6 +34,22 @@ export function getCustomer(id: string, opts?: { signal?: AbortSignal }): Promis
 
 export function createCustomer(payload: CreateCustomerPayload): Promise<Customer> {
   return api.post<Customer>("/customers", payload);
+}
+
+export function createRegistrationInvite(): Promise<{ token: string; expiresAt: string }> {
+  return api.post("/customers/registration-invites");
+}
+
+export function validateRegistrationInvite(token: string, signal: AbortSignal): Promise<{ valid: true }> {
+  return api.post("/customers/registration-invites/validate", { token }, { auth: false, signal });
+}
+
+export function submitRegistration(token: string, customer: CustomerRegistrationPayload): Promise<{ submitted: true }> {
+  return api.post("/customers/registration-invites/submit", { token, customer }, { auth: false });
+}
+
+export function approveRegistration(customerId: string): Promise<{ approved: true }> {
+  return api.patch(`/customers/${customerId}/approve-registration`);
 }
 
 export type WalkInCustomerPayload = {

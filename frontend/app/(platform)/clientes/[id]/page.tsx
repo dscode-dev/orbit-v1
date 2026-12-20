@@ -59,6 +59,7 @@ import {
   type Sale,
 } from '@erp/api';
 import { formatCurrencyBRL, formatDate, formatDateTime, maskCep } from '@erp/utils';
+import { CustomerRegistrationReview } from '@platform/components/customer-registration-review';
 import { DOCUMENT_KIND_LABEL } from '@erp/types';
 import { OPERATION_STATUS, operationCode } from '@erp/ui/operations/operation-shared';
 import { useServiceTypeLabel } from '@erp/ui/operations/use-service-type-label';
@@ -102,6 +103,7 @@ export default function ClienteDetailPage({ params }: { params: Promise<{ id: st
                 </Gate>
               }
             />
+            <CustomerRegistrationReview customer={customer} onApproved={detail.refetch} />
             <nav
               className="flex gap-1 overflow-x-auto border-b border-[var(--color-border)]"
               aria-label="Áreas do cliente"
